@@ -18,6 +18,7 @@ const PERMISSION_KEYS: Record<Permission, string> = {
   update: 'update',
   mcp: 'mcp',
   tailscale: 'tailscale',
+  netbird: 'netbird',
   ai: 'ai'
 };
 

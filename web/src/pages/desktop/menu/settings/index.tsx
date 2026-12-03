@@ -11,7 +11,8 @@ import {
   PaletteIcon,
   SettingsIcon,
   SmartphoneIcon,
-  UserRoundIcon
+  UserRoundIcon,
+  WaypointsIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import semver from 'semver';
@@ -27,6 +28,7 @@ import { Account } from './account';
 import { Appearance } from './appearance';
 import { Device } from './device';
 import { MCP } from './mcp';
+import { Netbird } from './netbird';
 import { Network } from './network';
 import { Tailscale } from './tailscale';
 import { Update } from './update';
@@ -39,6 +41,7 @@ export const Settings = () => {
   const canUpdate = hasPermission('update');
   const canMcp = hasPermission('mcp');
   const canTailscale = hasPermission('tailscale');
+  const canNetbird = hasPermission('netbird');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
@@ -65,6 +68,15 @@ export const Settings = () => {
             id: 'tailscale',
             icon: <TailscaleIcon size={16} />,
             component: <Tailscale setIsLocked={setIsLocked} />
+          }
+        ]
+      : []),
+    ...(canNetbird
+      ? [
+          {
+            id: 'netbird',
+            icon: <WaypointsIcon size={16} />,
+            component: <Netbird setIsLocked={setIsLocked} />
           }
         ]
       : []),

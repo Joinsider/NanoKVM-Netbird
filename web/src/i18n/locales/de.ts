@@ -667,6 +667,77 @@ const de = {
         okBtn: 'Ja',
         cancelBtn: 'Nein'
       },
+      netbird: {
+        title: 'NetBird',
+        loading: 'Wird geladen...',
+        restart: 'NetBird neu starten?',
+        restartViaNetbird:
+          'Diese Seite ist über NetBird geöffnet und ist einige Sekunden nicht erreichbar.',
+        stop: 'NetBird stoppen?',
+        stopDesc:
+          'Verbindung zu NetBird trennen und den automatischen Start beim Booten deaktivieren.',
+        lockoutWarning:
+          'Diese Seite ist über NetBird geöffnet. Du verlierst den Zugriff, wenn das Gerät nicht anders erreichbar ist.',
+        tailscaleRunning:
+          'Tailscale läuft ebenfalls. Beide VPN-Dienste teilen sich den knappen freien Speicher dieses Geräts; ggf. einen davon stoppen.',
+        notInstall: 'NetBird nicht gefunden! Bitte installieren.',
+        install: 'Installieren',
+        installing: 'Wird installiert',
+        upload: 'NetBird-Binary hochladen',
+        uploading: 'Wird hochgeladen',
+        uploadDesc:
+          'NetBird veröffentlicht keinen RISC-V-Build. Lade einen für linux/riscv64 cross-kompilierten netbird-Client hoch (die Binary oder ein .tar.gz).',
+        checksumPlaceholder: 'SHA256-Prüfsumme (optional)',
+        invalidChecksum: 'Gib eine SHA256-Prüfsumme mit 64 Hex-Zeichen ein.',
+        checksumMismatch: 'Die SHA256-Prüfsumme passt nicht zur hochgeladenen Datei.',
+        notRiscv64: 'Das ist keine ausführbare Linux-RISC-V-64-Bit-Datei.',
+        noSpace: 'Nicht genug freier Speicherplatz auf dem Gerät.',
+        failed: 'Installation fehlgeschlagen',
+        notRunning: 'NetBird läuft nicht. Bitte starten, um fortzufahren.',
+        run: 'Starten',
+        notLogin:
+          'Das Gerät ist noch nicht registriert. Registriere es mit einem Setup-Key oder melde dich per SSO an.',
+        managementUrl: 'Management-URL',
+        managementUrlTip:
+          'Leer lassen für NetBird Cloud. Für einen eigenen Server z. B. https://netbird.example.com:443',
+        setupKey: 'Setup-Key',
+        setupKeyTip:
+          'Am besten einen Einmal-Key mit kurzer Laufzeit. Er wird nur an NetBird übergeben und nicht gespeichert.',
+        setupKeyRequired: 'Gib einen Setup-Key ein.',
+        hostname: 'Gerätename (optional)',
+        invalidUrl: 'Gib eine gültige http- oder https-URL ein.',
+        invalidHostname: 'Nur Buchstaben, Ziffern und Bindestriche (max. 63).',
+        loginWithKey: 'Mit Setup-Key registrieren',
+        loginWithSso: 'Mit SSO anmelden',
+        loginFailed: 'Anmeldung fehlgeschlagen',
+        urlPeriod: 'Diese URL ist 10 Minuten gültig',
+        loginSuccess: 'Anmeldung erfolgreich',
+        enable: 'NetBird aktivieren',
+        downConfirm: 'Verbindung zu NetBird trennen?',
+        deviceName: 'Gerätename',
+        deviceIP: 'Geräte-IP',
+        management: 'Management',
+        mode: 'Modus',
+        modeKernel: 'Kernel-WireGuard',
+        modeUser: 'Userspace',
+        version: 'Version',
+        peers: 'Peers',
+        peersTip:
+          'Peers, die dieses Gerät laut deinen NetBird-Policies erreichen darf. P2P ist eine direkte Verbindung; Relayed läuft über einen NetBird-Relay-Server.',
+        noPeers: 'Keine Peers. Prüfe die Zugriffs-Policies in NetBird.',
+        relayed: 'Relayed',
+        offline: 'Offline',
+        relayedTip:
+          'Relayed-Verbindungen kosten dieses Gerät deutlich mehr CPU als P2P; das Video kann ruckeln.',
+        logout: 'Abmelden',
+        logoutDesc:
+          'Dieses Gerät aus NetBird entfernen? Danach ist ein neuer Setup-Key oder eine neue Anmeldung nötig.',
+        uninstall: 'NetBird deinstallieren',
+        uninstallDesc:
+          'NetBird wirklich deinstallieren? Die Registrierung in /etc/netbird bleibt erhalten.',
+        okBtn: 'Ja',
+        cancelBtn: 'Nein'
+      },
       update: {
         title: 'Nach Aktualisierungen suchen',
         queryFailed: 'Version konnte nicht abgefragt werden',
@@ -770,6 +841,7 @@ const de = {
           update: 'Systemaktualisierung',
           mcp: 'MCP-Dienst',
           tailscale: 'Tailscale',
+          netbird: 'NetBird',
           ai: 'KI-Assistent',
           effectConsoleView:
             'Zeigt den Zielbildschirm und legt Videomodus, Auflösung, Bildrate und Qualität fest, die alle Betrachter gemeinsam nutzen.',
@@ -790,6 +862,7 @@ const de = {
           effectMcp:
             'Stellt einen geräteweiten API-Schlüssel aus, der Tastatur, Maus und Screenshots außerhalb der Websitzung steuert; eine Kopie bleibt nach dem Entzug gültig, sofern der Schlüssel nicht neu erzeugt wird – dies wird beim Entfernen der Berechtigung angeboten.',
           effectTailscale: 'Bildet dieses Gerät in ein VPN-Mesh ein.',
+          effectNetbird: 'Bindet dieses Gerät in ein NetBird-Netzwerk ein.',
           effectAi:
             'Steuert das Gerät über eine lokale Schnittstelle, die die übrigen Berechtigungen nicht einschränken; das entspricht praktisch der vollständigen Gerätekontrolle.',
           fullControlWarning:

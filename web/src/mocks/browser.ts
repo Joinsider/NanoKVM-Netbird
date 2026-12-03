@@ -84,6 +84,7 @@ export const handlers = [
           { id: 'update', group: 'host', risk: 'warn', implies: ['console.view'] },
           { id: 'mcp', group: 'services', risk: 'warn', implies: ['console.view'] },
           { id: 'tailscale', group: 'services', risk: 'info', implies: ['console.view'] },
+          { id: 'netbird', group: 'services', risk: 'info', implies: ['console.view'] },
           { id: 'ai', group: 'services', risk: 'warn', implies: ['console.view'] }
         ]
       }

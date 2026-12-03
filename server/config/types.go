@@ -11,6 +11,7 @@ type Config struct {
 	Stun           string   `yaml:"stun"`
 	Turn           Turn     `yaml:"turn"`
 	Security       Security `yaml:"security"`
+	NetBird        NetBird  `yaml:"netbird,omitempty"`
 
 	Hardware Hardware `yaml:"-"`
 }
@@ -45,6 +46,15 @@ type Turn struct {
 type Security struct {
 	LoginLockoutDuration int `yaml:"loginLockoutDuration"`
 	LoginMaxFailures     int `yaml:"loginMaxFailures"`
+}
+
+// NetBird points the NetBird extension at a prebuilt riscv64 client. NetBird
+// publishes no riscv64 release, so there is no default: without a URL the
+// binary is uploaded through the web UI instead. SHA256 is required whenever a
+// URL is set, so a swapped file on the server is never installed.
+type NetBird struct {
+	DownloadURL string `yaml:"downloadUrl,omitempty"`
+	SHA256      string `yaml:"sha256,omitempty"`
 }
 
 type Hardware struct {
