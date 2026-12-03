@@ -85,6 +85,11 @@ AppInitResult new_app_init(void)
 		if(!init_command("cp -f /kvmapp/system/init.d/S98tailscaled /etc/init.d/")) return APP_INIT_FAILED;
 	}
 
+	// NetBird is enabled while its boot script exists; refresh it the same way.
+	if(access("/etc/init.d/S98netbird", F_OK) == 0){
+		if(!init_command("cp -f /kvmapp/system/init.d/S98netbird /etc/init.d/")) return APP_INIT_FAILED;
+	}
+
 	// rmmod soph_saradc
 	system("rmmod soph_saradc");
 	system("rm -f /mnt/system/ko/soph_saradc.ko");

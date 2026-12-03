@@ -1,0 +1,93 @@
+#!/bin/sh
+
+DAEMON="netbird"
+BIN="/usr/bin/$DAEMON"
+PIDFILE="/var/run/$DAEMON.pid"
+CONFIG="/etc/netbird/config.json"
+SOCKET="unix:///var/run/netbird.sock"
+LOGFILE="/var/log/netbird.log"
+
+# The WireGuard port, DNS and route settings are passed by `netbird up` from
+# the web UI and kept in $CONFIG; the daemon itself only needs these flags.
+FLAGS="--log-level warn"
+
+# NetBird publishes no riscv64 release; the web UI installs a client that was
+# cross-compiled with GOOS=linux GOARCH=riscv64 CGO_ENABLED=0.
+[ -x "$BIN" ] || { echo "$BIN not found, install NetBird from the web UI"; exit 1; }
+
+# Remove what an unclean exit can leave behind: the wt0 interface and the
+# netbird firewall chains. Firmware rules are not touched.
+cleanup() {
+        [ -e /sys/class/net/wt0 ] && ip link del wt0 2>/dev/null
+        for t in filter nat mangle; do
+                iptables -t $t -S 2>/dev/null | grep -i -E 'netbird|wt0' | grep '^-A ' | sed 's/^-A /-D /' |
+                        while read -r rule; do eval "iptables -t $t $rule" 2>/dev/null; done
+                iptables -t $t -S 2>/dev/null | awk '/^-N / && toupper($2) ~ /NETBIRD/ {print $2}' |
+                        while read -r chain; do
+                                iptables -t $t -F "$chain" 2>/dev/null
+                                iptables -t $t -X "$chain" 2>/dev/null
+                        done
+        done
+}
+
+case "$1" in
+        start)
+                # The daemon shares ~70 MB of free memory with the KVM server,
+                # so its heap is capped unless the user chose a limit.
+                if [ -f /etc/kvm/GOMEMLIMIT ]; then
+                        value=$(cat /etc/kvm/GOMEMLIMIT)
+                        export GOMEMLIMIT="${value}MiB"
+                else
+                        export GOMEMLIMIT=75MiB
+                fi
+                echo "GOMEMLIMIT set to ${GOMEMLIMIT}"
+
+                mkdir -p /etc/netbird
+
+                printf "Starting $DAEMON: "
+                start-stop-daemon -S -bmq -p "$PIDFILE" -x "$BIN" -- \
+                        service run \
+                        --config "$CONFIG" \
+                        --daemon-addr "$SOCKET" \
+                        --log-file "$LOGFILE" \
+                        $FLAGS
+                if [ $? = 0 ]; then
+                        # Wait for the daemon socket, so a following
+                        # `netbird up` or `netbird status` finds it.
+                        i=0
+                        while [ ! -S /var/run/netbird.sock ] && [ $i -lt 15 ]; do
+                                sleep 1
+                                i=$((i + 1))
+                        done
+                        echo "OK"
+                else
+                        echo "FAIL"
+                fi
+                ;;
+        stop)
+                printf "Stopping $DAEMON: "
+                start-stop-daemon -K -q -p "$PIDFILE"
+                ret=$?
+                # Give the daemon time to tear down wt0 and its rules itself.
+                i=0
+                while [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null && [ $i -lt 10 ]; do
+                        sleep 1
+                        i=$((i + 1))
+                done
+                if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+                        kill -9 "$(cat "$PIDFILE")" 2>/dev/null
+                fi
+                rm -f "$PIDFILE"
+                cleanup
+                [ $ret = 0 ] && echo "OK" || echo "FAIL"
+                ;;
+        restart|reload)
+                $0 stop
+                $0 start
+                ;;
+        *)
+                echo "Usage: $0 {start|stop|restart}"
+                exit 1
+esac
+
+exit 0

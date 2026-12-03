@@ -11,7 +11,16 @@ VERSION ?=
 # Docker run common parameters. Allocating a TTY breaks in environments without
 # one, so it can be overridden with DOCKER_TTY=
 DOCKER_TTY ?= -it
-DOCKER_RUN_BASE := docker run -e UID=$(UID) -e GID=$(GID) -v $(PWD):/home/build/NanoKVM --rm
+# Rootless Podman maps the host user to root inside the container, so the
+# bind-mounted repo would appear owned by 0:0 and be unwritable for the build
+# user. keep-id maps the host ids 1:1; --user 0:0 lets the entrypoint still
+# drop privileges via gosu. Docker needs neither (and has no such format field,
+# so the probe yields nothing there).
+ifndef DOCKER_USERNS
+DOCKER_USERNS := $(shell [ "$$(docker info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true ] && echo --userns=keep-id --user 0:0)
+endif
+DOCKER_RUN_BASE := docker run $(DOCKER_USERNS) -e UID=$(UID) -e GID=$(GID) -v $(PWD):/home/build/NanoKVM --rm
+
 
 # Build the image with the host user's identity so entrypoint does not need
 # to recursively rewrite the MaixCDK home directory at container startup.

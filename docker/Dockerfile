@@ -25,9 +25,14 @@ USER $DOCKER_UID:$DOCKER_GID
 FROM base_apt AS host_tools
 
 USER root
-RUN wget -O /tmp/host-tools.tar.gz https://sophon-file.sophon.cn/sophon-prod-s3/drive/23/03/07/16/host-tools.tar.gz \
-    && tar -C /usr/local -zxvf /tmp/host-tools.tar.gz  \
-    && rm -f /tmp/host-tools.tar.gz \
+# Same toolchain MaixCDK pulls for maixcam (platforms/maixcam.yaml), from its
+# GitHub release instead of sophon-file.sophon.cn, which is often unusably
+# slow outside China. Only the musl toolchain is extracted.
+RUN apt-get update && apt-get install -y xz-utils \
+    && wget -O /tmp/host-tools.tar.xz https://github.com/sipeed/MaixCDK/releases/download/v0.0.0/host-tools-2025.7.28.tar.xz \
+    && echo "968b179a7faebfe8914e5163b2d85038b71824780fccde0b4b3ee9f67472d007  /tmp/host-tools.tar.xz" | sha256sum -c - \
+    && tar -C /usr/local -xJf /tmp/host-tools.tar.xz --wildcards '*host-tools/gcc/riscv64-linux-musl-x86_64*' \
+    && rm -f /tmp/host-tools.tar.xz \
     && export PATH=$PATH:/usr/local/host-tools/gcc/riscv64-linux-musl-x86_64/bin \
     && echo "Installed host-tools gcc" && riscv64-unknown-linux-musl-gcc -v
 
@@ -81,7 +86,7 @@ ENV PATH="$PATH:/usr/local/host-tools/gcc/riscv64-linux-musl-x86_64/bin"
 
 # Install SDK
 COPY --chown=$DOCKER_UID:$DOCKER_GID --from=sdk /home/$DOCKER_USER/MaixCDK /home/$DOCKER_USER/MaixCDK
-COPY --chmod=+x docker/entrypoint /entrypoint
+COPY --chmod=0755 docker/entrypoint /entrypoint
 
 RUN echo "Verify build tools" \
     && echo "Installed host-tools gcc" && riscv64-unknown-linux-musl-gcc -v \

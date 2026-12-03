@@ -38,3 +38,6 @@ kvmapp/kvm_system/kvm_system
 /build/
 kvmapp/server
 kvmapp/version
+
+# scripts/build-netbird.sh output
+/dist/netbird

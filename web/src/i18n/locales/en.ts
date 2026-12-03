@@ -652,6 +652,76 @@ const en = {
         okBtn: 'Yes',
         cancelBtn: 'No'
       },
+      netbird: {
+        title: 'NetBird',
+        loading: 'Loading...',
+        restart: 'Restart NetBird?',
+        restartViaNetbird:
+          'This page is open through NetBird and will be unreachable for a few seconds.',
+        stop: 'Stop NetBird?',
+        stopDesc: 'Disconnect from NetBird and disable automatic startup on boot.',
+        lockoutWarning:
+          'This page is open through NetBird. You will lose access unless you can reach the device another way.',
+        tailscaleRunning:
+          'Tailscale is running as well. Both VPN daemons share the little free memory of this device; consider stopping one.',
+        notInstall: 'NetBird not found! Please install.',
+        install: 'Install',
+        installing: 'Installing',
+        upload: 'Upload NetBird binary',
+        uploading: 'Uploading',
+        uploadDesc:
+          'NetBird publishes no RISC-V build. Upload a netbird client cross-compiled for linux/riscv64 (the bare binary or a .tar.gz).',
+        checksumPlaceholder: 'SHA256 checksum (optional)',
+        invalidChecksum: 'Enter a SHA256 checksum of 64 hex characters.',
+        checksumMismatch: 'The SHA256 checksum does not match the uploaded file.',
+        notRiscv64: 'This is not a Linux RISC-V 64-bit executable.',
+        noSpace: 'Not enough free space on the device.',
+        failed: 'Install failed',
+        notRunning: 'NetBird is not running. Please start it to continue.',
+        run: 'Start',
+        notLogin:
+          'The device is not registered yet. Register it with a setup key, or log in with SSO.',
+        managementUrl: 'Management URL',
+        managementUrlTip:
+          'Leave empty for NetBird Cloud. For a self-hosted server, e.g. https://netbird.example.com:443',
+        setupKey: 'Setup key',
+        setupKeyTip:
+          'Prefer a one-off key with a short expiry. It is only passed to NetBird and not stored.',
+        setupKeyRequired: 'Enter a setup key.',
+        hostname: 'Device name (optional)',
+        invalidUrl: 'Enter a valid http or https URL.',
+        invalidHostname: 'Use letters, digits and hyphens only (max. 63).',
+        loginWithKey: 'Register with setup key',
+        loginWithSso: 'Log in with SSO',
+        loginFailed: 'Login failed',
+        urlPeriod: 'This url is valid for 10 minutes',
+        loginSuccess: 'Login Success',
+        enable: 'Enable NetBird',
+        downConfirm: 'Disconnect from NetBird?',
+        deviceName: 'Device Name',
+        deviceIP: 'Device IP',
+        management: 'Management',
+        mode: 'Mode',
+        modeKernel: 'Kernel WireGuard',
+        modeUser: 'Userspace',
+        version: 'Version',
+        peers: 'Peers',
+        peersTip:
+          'Peers this device may reach under your NetBird policies. P2P is a direct connection; relayed traffic goes through a NetBird relay server.',
+        noPeers: 'No peers. Check the access policies in NetBird.',
+        relayed: 'Relayed',
+        offline: 'Offline',
+        relayedTip:
+          'Relayed connections cost this device noticeably more CPU than P2P, and video may stutter.',
+        logout: 'Logout',
+        logoutDesc:
+          'Remove this device from NetBird? It needs a new setup key or login afterwards.',
+        uninstall: 'Uninstall NetBird',
+        uninstallDesc:
+          'Are you sure you want to uninstall NetBird? The registration in /etc/netbird is kept.',
+        okBtn: 'Yes',
+        cancelBtn: 'No'
+      },
       update: {
         title: 'Check for Updates',
         queryFailed: 'Get version failed',
@@ -752,6 +822,7 @@ const en = {
           update: 'System update',
           mcp: 'MCP service',
           tailscale: 'Tailscale',
+          netbird: 'NetBird',
           ai: 'AI assistant',
           effectConsoleView:
             'Shows the target screen, and sets the video mode, resolution, frame rate and quality that every viewer shares.',
@@ -771,6 +842,7 @@ const en = {
           effectMcp:
             'Issues a device-wide API key that drives the keyboard, mouse and screenshots outside the web session; a copied key keeps working after this grant is revoked unless the key is regenerated, which is offered when the grant is removed.',
           effectTailscale: 'Joins this device to a VPN mesh.',
+          effectNetbird: 'Joins this device to a NetBird network.',
           effectAi:
             'Drives the device through a local interface that the other grants do not restrict, so this is effectively full device control.',
           fullControlWarning: 'These grants amount to full device control:',
