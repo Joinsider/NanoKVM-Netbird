@@ -11,6 +11,20 @@ export type LoginRequest = {
   hostname?: string;
 };
 
+export type UpdateCheckData = {
+  current: string;
+  latest: string;
+  updateAvailable: boolean;
+  sha256: string;
+  sizeBytes: number;
+};
+
+export type UpdateResultData = {
+  version: string;
+  sha256: string;
+  restarting: boolean;
+};
+
 // install netbird from the download url configured on the device
 export function install() {
   return http.post('/api/extensions/netbird/install', undefined, { timeout: UPLOAD_TIMEOUT });
@@ -30,8 +44,21 @@ export function uninstall() {
 }
 
 // get netbird status
-export function getStatus() {
+export function getStatus(timeout?: number) {
+  if (timeout) {
+    return http.request({ method: 'get', url: '/api/extensions/netbird/status', timeout });
+  }
   return http.get('/api/extensions/netbird/status');
+}
+
+// check for netbird client updates
+export function checkUpdate() {
+  return http.get('/api/extensions/netbird/update');
+}
+
+// download and install the latest netbird client from the configured manifest or url
+export function update() {
+  return http.post('/api/extensions/netbird/update', undefined, { timeout: UPLOAD_TIMEOUT });
 }
 
 // start netbird

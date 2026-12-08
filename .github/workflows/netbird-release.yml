@@ -1,0 +1,222 @@
+name: NetBird riscv64 Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: NetBird version tag to build (e.g. v0.85.0); leave empty for latest upstream release
+        required: false
+        type: string
+      force:
+        description: Rebuild and overwrite even if the release already exists
+        required: false
+        default: false
+        type: boolean
+      update_latest:
+        description: Update the rolling netbird-latest manifest release
+        required: false
+        default: true
+        type: boolean
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netbird-riscv64-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build and publish NetBird riscv64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve target NetBird version
+        id: resolve
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          VERSION=$(printf '%s' "$INPUT_VERSION" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          if [ -z "$VERSION" ]; then
+            VERSION=$(gh api /repos/netbirdio/netbird/releases/latest --jq '.tag_name')
+          fi
+
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::NetBird version must look like v0.84.1, got '$VERSION'"
+            exit 1
+          fi
+
+          VER_NO_V="${VERSION#v}"
+          TAG="netbird-${VERSION}"
+
+          if gh release view "$TAG" >/dev/null 2>&1 && [ "$INPUT_FORCE" != "true" ]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "ver_no_v=$VER_NO_V" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            {
+              echo '### NetBird riscv64 build skipped'
+              echo
+              echo "- Version: \`$VERSION\`"
+              echo "- Release \`$TAG\` already exists and \`force\` is \`false\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ver_no_v=$VER_NO_V" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        if: steps.resolve.outputs.should_build == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          check-latest: true
+
+      - name: Build NetBird riscv64
+        id: build
+        if: steps.resolve.outputs.should_build == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          VER_NO_V: ${{ steps.resolve.outputs.ver_no_v }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          OUT_DIR="${RUNNER_TEMP}/netbird-dist"
+          OUT_DIR="$OUT_DIR" ./scripts/build-netbird.sh "$VERSION"
+
+          TARBALL="${OUT_DIR}/netbird_${VER_NO_V}_linux_riscv64.tar.gz"
+          SHA_FILE="${TARBALL}.sha256"
+          MANIFEST="${OUT_DIR}/netbird-latest.json"
+
+          if [ ! -f "$TARBALL" ] || [ ! -f "$SHA_FILE" ]; then
+            echo "::error::expected build outputs missing in $OUT_DIR"
+            exit 1
+          fi
+
+          EXPECTED_SHA=$(tr -d '[:space:]' < "$SHA_FILE")
+          ACTUAL_SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
+          if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "::error::sha256 mismatch: expected '$EXPECTED_SHA', got '$ACTUAL_SHA'"
+            exit 1
+          fi
+
+          VERIFY_DIR=$(mktemp -d)
+          tar -xzf "$TARBALL" -C "$VERIFY_DIR"
+          ELF_INFO=$(readelf -h "$VERIFY_DIR/netbird")
+          rm -rf "$VERIFY_DIR"
+          printf '%s\n' "$ELF_INFO" | grep -q 'Class:[[:space:]]*ELF64'
+          printf '%s\n' "$ELF_INFO" | grep -q 'Machine:[[:space:]]*RISC-V'
+
+          SIZE_BYTES=$(stat -c%s "$TARBALL")
+          PKG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/netbird_${VER_NO_V}_linux_riscv64.tar.gz"
+
+          jq -n \
+            --arg version "$VER_NO_V" \
+            --arg name "netbird_${VER_NO_V}_linux_riscv64.tar.gz" \
+            --arg url "$PKG_URL" \
+            --arg sha256 "$ACTUAL_SHA" \
+            --argjson size_bytes "$SIZE_BYTES" \
+            '{version: $version, name: $name, url: $url, sha256: $sha256, size_bytes: $size_bytes}' > "$MANIFEST"
+
+          echo "sha256=$ACTUAL_SHA" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "pkg_url=$PKG_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub releases
+        if: steps.resolve.outputs.should_build == 'true'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          VER_NO_V: ${{ steps.resolve.outputs.ver_no_v }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.build.outputs.size_bytes }}
+          PKG_URL: ${{ steps.build.outputs.pkg_url }}
+          EVENT_NAME: ${{ github.event_name }}
+          UPDATE_LATEST: ${{ inputs.update_latest }}
+        run: |
+          OUT_DIR="${RUNNER_TEMP}/netbird-dist"
+          TARBALL="${OUT_DIR}/netbird_${VER_NO_V}_linux_riscv64.tar.gz"
+          SHA_FILE="${TARBALL}.sha256"
+          MANIFEST="${OUT_DIR}/netbird-latest.json"
+
+          NOTES=$(printf '%s\n' \
+            "Prebuilt NetBird ${VERSION} client for NanoKVM (\`linux/riscv64\`, \`CGO_ENABLED=0\`)." \
+            '' \
+            '### Verification' \
+            '' \
+            "- File: \`netbird_${VER_NO_V}_linux_riscv64.tar.gz\` (${SIZE_BYTES} bytes)" \
+            "- \`SHA-256\`: \`${SHA256}\`")
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "$TARBALL" "$SHA_FILE" "$MANIFEST"
+            gh release edit "$TAG" --latest=false --notes "$NOTES"
+          else
+            gh release create "$TAG" \
+              --target "${GITHUB_SHA}" \
+              --latest=false \
+              --title "NetBird ${VERSION} (linux/riscv64)" \
+              --notes "$NOTES" \
+              "$TARBALL" "$SHA_FILE" "$MANIFEST"
+          fi
+
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] || [ "$UPDATE_LATEST" = "true" ]; then
+            LATEST_NOTES=$(printf '%s\n' \
+              'Rolling manifest pointing to the latest NetBird `linux/riscv64` build for NanoKVM.' \
+              '' \
+              "- Current version: \`${VER_NO_V}\`" \
+              "- Package: ${PKG_URL}" \
+              "- \`SHA-256\`: \`${SHA256}\`")
+
+            if gh release view netbird-latest >/dev/null 2>&1; then
+              gh release upload netbird-latest --clobber "$MANIFEST"
+              gh release edit netbird-latest --latest=false --notes "$LATEST_NOTES"
+            else
+              gh release create netbird-latest \
+                --target "${GITHUB_SHA}" \
+                --latest=false \
+                --title "NetBird linux/riscv64 (latest manifest)" \
+                --notes "$LATEST_NOTES" \
+                "$MANIFEST"
+            fi
+          fi
+
+      - name: Summary
+        if: steps.resolve.outputs.should_build == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.build.outputs.size_bytes }}
+          PKG_URL: ${{ steps.build.outputs.pkg_url }}
+          EVENT_NAME: ${{ github.event_name }}
+          UPDATE_LATEST: ${{ inputs.update_latest }}
+        run: |
+          {
+            echo '### NetBird riscv64 Release published'
+            echo
+            echo "- Version: \`$VERSION\`"
+            echo "- Release tag: \`$TAG\`"
+            echo "- Size: \`$SIZE_BYTES\` bytes"
+            echo "- SHA-256: \`$SHA256\`"
+            echo "- Package URL: $PKG_URL"
+            echo "- Release page: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            if [ "$EVENT_NAME" != "workflow_dispatch" ] || [ "$UPDATE_LATEST" = "true" ]; then
+              echo "- Latest manifest: https://github.com/${GITHUB_REPOSITORY}/releases/download/netbird-latest/netbird-latest.json"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

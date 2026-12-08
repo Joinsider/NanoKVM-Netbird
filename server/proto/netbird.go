@@ -44,3 +44,17 @@ type LoginNetbirdReq struct {
 type LoginNetbirdRsp struct {
 	Url string `json:"url"`
 }
+
+type CheckNetbirdUpdateRsp struct {
+	Current         string `json:"current"`
+	Latest          string `json:"latest"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	SHA256          string `json:"sha256"`
+	SizeBytes       uint64 `json:"sizeBytes"`
+}
+
+type UpdateNetbirdRsp struct {
+	Version    string `json:"version"`
+	SHA256     string `json:"sha256"`
+	Restarting bool   `json:"restarting"`
+}

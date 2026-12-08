@@ -2,8 +2,7 @@ package netbird
 
 import (
 	"NanoKVM-Server/proto"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/subtle"
 	"errors"
 	"io"
 	"net"
@@ -12,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	log "github.com/sirupsen/logrus"
@@ -35,7 +35,7 @@ func NewService() *Service {
 	return &Service{}
 }
 
-// Install fetches the client from the URL configured in server.yaml.
+// Install fetches the client from the URL or update manifest configured in server.yaml.
 func (s *Service) Install(c *gin.Context) {
 	var rsp proto.Response
 
@@ -46,7 +46,7 @@ func (s *Service) Install(c *gin.Context) {
 	defer installMu.Unlock()
 
 	if !isInstalled() {
-		if err := installFromURL(); err != nil {
+		if _, _, err := installFromConfig(); err != nil {
 			log.Errorf("failed to install netbird: %s", err)
 			rsp.ErrRsp(c, -1, installErrMsg(err))
 			return
@@ -61,8 +61,8 @@ func (s *Service) Install(c *gin.Context) {
 	log.Debugf("install netbird successfully")
 }
 
-// Upload installs a client sent from the browser: the bare binary or a
-// .tar.gz holding it, with an optional sha256 field to check it against.
+// Upload installs or updates a client sent from the browser: the bare binary or
+// a .tar.gz holding it, with an optional sha256 field to check it against.
 func (s *Service) Upload(c *gin.Context) {
 	var rsp proto.Response
 
@@ -70,7 +70,12 @@ func (s *Service) Upload(c *gin.Context) {
 		rsp.ErrRsp(c, -2, "install in progress")
 		return
 	}
-	defer installMu.Unlock()
+	asyncRestart := false
+	defer func() {
+		if !asyncRestart {
+			installMu.Unlock()
+		}
+	}()
 
 	maxRequestBytes := maxPackageBytes + (1 << 20)
 	if c.Request.ContentLength > maxRequestBytes {
@@ -131,39 +136,137 @@ func (s *Service) Upload(c *gin.Context) {
 		return
 	}
 	if expected != "" {
-		if _, err := hex.DecodeString(expected); err != nil || len(expected) != sha256.Size*2 {
+		parsedExpected, err := parseSHA256Hex(expected)
+		if err != nil {
 			rsp.ErrRsp(c, -1, "invalid sha256 checksum")
 			return
 		}
-		if expected != sum {
+		if subtle.ConstantTimeCompare([]byte(parsedExpected), []byte(sum)) != 1 {
 			rsp.ErrRsp(c, -1, ErrChecksum.Error())
 			return
 		}
 	}
 
+	wasInstalled := isInstalled()
+
 	// The running daemon keeps its old inode while the new binary is renamed
 	// into place, so a failed install leaves a working NetBird behind. It is
 	// only restarted once the new binary is in place and has run.
-	if err := installPackage(pkg); err != nil {
+	version, err := installPackage(pkg)
+	if err != nil {
 		log.Errorf("failed to install netbird: %s", err)
 		rsp.ErrRsp(c, -1, installErrMsg(err))
 		return
 	}
 
-	cli := NewCli()
-	if isEnabled() {
-		err = cli.Restart()
-	} else {
-		err = cli.Start()
-	}
+	asyncRestart = finishInstall(c, &rsp, wasInstalled, version, sum)
+	log.Debugf("upload netbird successfully, version %s, sha256 %s", version, sum)
+}
+
+// CheckUpdate fetches the configured or default release manifest and compares it
+// with the currently installed NetBird version.
+func (s *Service) CheckUpdate(c *gin.Context) {
+	var rsp proto.Response
+
+	manifest, _, err := fetchManifest(manifestURL(readNetbirdConfig()))
 	if err != nil {
-		log.Errorf("failed to start netbird: %s", err)
+		log.Errorf("failed to check netbird update: %s", err)
+		rsp.ErrRsp(c, -1, installErrMsg(err))
+		return
 	}
 
-	rsp.OkRspWithData(c, &struct {
-		SHA256 string `json:"sha256"`
-	}{SHA256: sum})
-	log.Debugf("upload netbird successfully, sha256 %s", sum)
+	current := ""
+	if isInstalled() {
+		if ver, err := NewCli().Version(); err == nil {
+			current = normalizeVersion(ver)
+		} else {
+			log.Debugf("failed to read current netbird version: %s", err)
+		}
+	}
+
+	updateAvailable := false
+	if current != "" {
+		if cmp, err := compareVersions(manifest.Version, current); err == nil {
+			updateAvailable = cmp > 0
+		} else {
+			log.Warnf("failed to compare netbird versions %q vs %q: %s", manifest.Version, current, err)
+		}
+	}
+
+	rsp.OkRspWithData(c, &proto.CheckNetbirdUpdateRsp{
+		Current:         current,
+		Latest:          manifest.Version,
+		UpdateAvailable: updateAvailable,
+		SHA256:          manifest.SHA256,
+		SizeBytes:       manifest.SizeBytes,
+	})
+}
+
+// Update downloads and installs the NetBird client from the configured URL or
+// release manifest, restarting an active daemon asynchronously after responding.
+func (s *Service) Update(c *gin.Context) {
+	var rsp proto.Response
+
+	if !installMu.TryLock() {
+		rsp.ErrRsp(c, -2, "install in progress")
+		return
+	}
+	asyncRestart := false
+	defer func() {
+		if !asyncRestart {
+			installMu.Unlock()
+		}
+	}()
+
+	wasInstalled := isInstalled()
+	version, sum, err := installFromConfig()
+	if err != nil {
+		log.Errorf("failed to update netbird: %s", err)
+		rsp.ErrRsp(c, -1, installErrMsg(err))
+		return
+	}
+
+	asyncRestart = finishInstall(c, &rsp, wasInstalled, version, sum)
+	log.Debugf("update netbird successfully, version %s, sha256 %s", version, sum)
+}
+
+// finishInstall starts NetBird after an initial install or schedules an async
+// restart after an in-place update so an HTTP response over NetBird flushes
+// before the tunnel bounces. Returns true when a background goroutine owns
+// installMu and will unlock it after restarting.
+func finishInstall(c *gin.Context, rsp *proto.Response, wasInstalled bool, version, sum string) bool {
+	cli := NewCli()
+	if !wasInstalled {
+		if err := cli.Start(); err != nil {
+			log.Errorf("failed to start netbird: %s", err)
+		}
+		rsp.OkRspWithData(c, &proto.UpdateNetbirdRsp{
+			Version:    version,
+			SHA256:     sum,
+			Restarting: false,
+		})
+		return false
+	}
+
+	restarting := isEnabled()
+	rsp.OkRspWithData(c, &proto.UpdateNetbirdRsp{
+		Version:    version,
+		SHA256:     sum,
+		Restarting: restarting,
+	})
+	if !restarting {
+		return false
+	}
+
+	go func() {
+		defer installMu.Unlock()
+		// Let the HTTP response reach the client before bouncing the NetBird tunnel.
+		time.Sleep(1 * time.Second)
+		if err := cli.Restart(); err != nil {
+			log.Errorf("failed to restart netbird after update: %s", err)
+		}
+	}()
+	return true
 }
 
 // Uninstall stops the daemon and removes the binary. /etc/netbird stays, so a
@@ -334,6 +437,9 @@ func (s *Service) GetStatus(c *gin.Context) {
 	if err != nil {
 		log.Debugf("failed to get netbird status: %s", err)
 		data.State = proto.NetbirdNotRunning
+		if ver, verErr := NewCli().Version(); verErr == nil {
+			data.Version = normalizeVersion(ver)
+		}
 		rsp.OkRspWithData(c, &data)
 		return
 	}
@@ -351,7 +457,7 @@ func (s *Service) GetStatus(c *gin.Context) {
 	data.ManagementURL = status.Management.URL
 	data.ManagementConnected = status.Management.Connected
 	data.KernelInterface = status.KernelInterface
-	data.Version = status.DaemonVersion
+	data.Version = normalizeVersion(status.DaemonVersion)
 
 	for _, peer := range status.Peers.Details {
 		connected := peer.Status == "Connected"
@@ -390,7 +496,8 @@ func installErrMsg(err error) string {
 	case errors.Is(err, ErrNoDownloadURL), errors.Is(err, ErrNoChecksum),
 		errors.Is(err, ErrChecksum), errors.Is(err, ErrNotRiscv64),
 		errors.Is(err, ErrNoBinaryInPkg), errors.Is(err, ErrNotEnoughSpace),
-		errors.Is(err, ErrPackageTooLarge):
+		errors.Is(err, ErrPackageTooLarge), errors.Is(err, ErrManifestUnavailable),
+		errors.Is(err, ErrInvalidManifest), errors.Is(err, ErrPackageSizeMismatch):
 		return err.Error()
 	default:
 		var tooLarge *http.MaxBytesError

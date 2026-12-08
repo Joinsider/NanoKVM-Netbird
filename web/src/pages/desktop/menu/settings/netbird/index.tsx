@@ -11,6 +11,7 @@ import { Install } from './install.tsx';
 import { Login } from './login.tsx';
 import { Run } from './run.tsx';
 import type { Status } from './types.ts';
+import { UpdateModal } from './update.tsx';
 
 type NetbirdProps = {
   setIsLocked: (isLocked: boolean) => void;
@@ -22,6 +23,7 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<Status>();
   const [errMsg, setErrMsg] = useState('');
+  const [isUpdateOpen, setIsUpdateOpen] = useState(false);
 
   useEffect(() => {
     getStatus();
@@ -52,7 +54,11 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
 
   return (
     <>
-      <Header status={status} onSuccess={getStatus} />
+      <Header
+        status={status}
+        onSuccess={getStatus}
+        onOpenUpdate={() => setIsUpdateOpen(true)}
+      />
       <Divider className="opacity-50" />
 
       {isLoading ? (
@@ -81,11 +87,28 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
           {status?.state === 'notLogin' && <Login onSuccess={getStatus} />}
 
           {(status?.state === 'stopped' || status?.state === 'running') && (
-            <Device status={status} onChange={getStatus} />
+            <Device
+              status={status}
+              onChange={getStatus}
+              onOpenUpdate={() => setIsUpdateOpen(true)}
+            />
           )}
 
           {errMsg && <div className="pt-5 text-red-500">{errMsg}</div>}
         </>
+      )}
+
+      {status && status.state !== 'notInstall' && (
+        <UpdateModal
+          open={isUpdateOpen}
+          status={status}
+          setIsLocked={setIsLocked}
+          onClose={() => setIsUpdateOpen(false)}
+          onSuccess={() => {
+            setIsUpdateOpen(false);
+            getStatus();
+          }}
+        />
       )}
     </>
   );
