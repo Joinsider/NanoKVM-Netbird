@@ -14,15 +14,17 @@ import { Uninstall } from './uninstall.tsx';
 type HeaderProps = {
   status: Status | undefined;
   onSuccess: () => void;
+  onOpenUpdate: () => void;
 };
 
 type Loading = '' | 'restarting' | 'stopping';
 
-export const Header = ({ status, onSuccess }: HeaderProps) => {
+export const Header = ({ status, onSuccess, onOpenUpdate }: HeaderProps) => {
   const { t } = useTranslation();
   const { hasPermission } = useAuth();
 
   const [loading, setLoading] = useState<Loading>('');
+  const [popoverOpen, setPopoverOpen] = useState(false);
 
   const state = status?.state;
   const viaNetbird = isViaNetbird(status);
@@ -104,6 +106,8 @@ export const Header = ({ status, onSuccess }: HeaderProps) => {
         {/* more button */}
         {state && state !== 'notInstall' && (
           <Popover
+            open={popoverOpen}
+            onOpenChange={setPopoverOpen}
             content={
               <div className="flex min-w-[250px] flex-col">
                 {/* Memory and swap are device settings, which netbird alone does not reach. */}
@@ -112,6 +116,17 @@ export const Header = ({ status, onSuccess }: HeaderProps) => {
                     <Memory />
                     <Swap />
                   </>
+                )}
+                {hasPermission('update') && (
+                  <div
+                    className="flex h-[30px] cursor-pointer items-center space-x-1 rounded px-2 py-1 text-neutral-300 hover:bg-neutral-700/70"
+                    onClick={() => {
+                      setPopoverOpen(false);
+                      onOpenUpdate();
+                    }}
+                  >
+                    <span>{t('settings.netbird.update')}</span>
+                  </div>
                 )}
                 <Uninstall viaNetbird={viaNetbird} onSuccess={onSuccess} />
               </div>

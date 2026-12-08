@@ -27,7 +27,7 @@ Choose the NanoKVM model that best fits your deployment:
 - **[NanoKVM-Pro](https://github.com/sipeed/NanoKVM-Pro):** A higher-performance version with major upgrades:
   - **Resolution:** Up to **4K@30fps / 2K@60fps**.
   - **Network:** **1Gbps Ethernet + PoE + Wi-Fi 6**, upgraded from 100Mbps Ethernet.
-  - **Latency:** Hardware-accelerated encoding reduces latency from 100-150ms to **50-100ms**.
+  - **Latency:** Hardware-accelerated encodin g reduces latency from 100-150ms to **50-100ms**.
 
 <div align="center">
   <img src="https://cdn.sipeed.com/public/nanokvm-products-v2.jpg" alt="NanoKVM Product Family" width="100%" style="margin: 20px 0;">

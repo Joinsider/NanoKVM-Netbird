@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAuth } from '@/contexts/auth.ts';
 import { LogoutOutlined } from '@ant-design/icons';
 import { Button, Divider, Popconfirm, Switch, Tag, Tooltip } from 'antd';
 import { CircleHelpIcon } from 'lucide-react';
@@ -11,10 +12,12 @@ import { isViaNetbird, type Status } from './types.ts';
 type DeviceProps = {
   status: Status;
   onChange: () => void;
+  onOpenUpdate: () => void;
 };
 
-export const Device = ({ status, onChange }: DeviceProps) => {
+export const Device = ({ status, onChange, onOpenUpdate }: DeviceProps) => {
   const { t } = useTranslation();
+  const { hasPermission } = useAuth();
 
   const [isRunning, setIsRunning] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -127,10 +130,17 @@ export const Device = ({ status, onChange }: DeviceProps) => {
         </span>
       </div>
 
-      {status.version && (
-        <div className="flex justify-between">
+      {(status.version || hasPermission('update')) && (
+        <div className="flex items-center justify-between">
           <span>{t('settings.netbird.version')}</span>
-          <span>{status.version}</span>
+          <div className="flex items-center space-x-2">
+            <span>{status.version || '-'}</span>
+            {hasPermission('update') && (
+              <Button type="link" size="small" className="h-auto p-0" onClick={onOpenUpdate}>
+                {t('settings.netbird.updateBtn')}
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

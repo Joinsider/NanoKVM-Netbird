@@ -53,7 +53,9 @@ func netbirdRouter(r *gin.Engine) {
 	api.POST("/stop", nb.Stop)           // netbird stop
 	api.POST("/restart", nb.Restart)     // netbird restart
 
-	// An uploaded binary runs as root, so the upload also needs the update
-	// grant on top of netbird (each RequirePermission is one AND term).
+	// An uploaded or downloaded binary runs as root, so upload and update also
+	// require the update grant on top of netbird (each RequirePermission is one AND term).
 	api.POST("/upload", middleware.RequirePermission(authn.PermUpdate), nb.Upload)
+	api.GET("/update", nb.CheckUpdate)
+	api.POST("/update", middleware.RequirePermission(authn.PermUpdate), nb.Update)
 }

@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/netbird.ts';
 
+import { formatNetbirdError } from './types.ts';
+
 type InstallProps = {
   downloadAvailable: boolean;
   setIsLocked: (isLocked: boolean) => void;
@@ -31,7 +33,7 @@ export const Install = ({ downloadAvailable, setIsLocked, onSuccess }: InstallPr
     request()
       .then((rsp) => {
         if (rsp.code !== 0) {
-          setErrMsg(errorText(rsp.msg));
+          setErrMsg(formatNetbirdError(rsp.msg, t, 'settings.netbird.failed'));
           return;
         }
 
@@ -39,19 +41,12 @@ export const Install = ({ downloadAvailable, setIsLocked, onSuccess }: InstallPr
         onSuccess();
       })
       .catch((err) => {
-        setErrMsg(err?.message || t('settings.netbird.failed'));
+        setErrMsg(formatNetbirdError(err?.message, t, 'settings.netbird.failed'));
       })
       .finally(() => {
         setState('');
         setIsLocked(false);
       });
-  }
-
-  function errorText(msg: string) {
-    if (msg?.includes('checksum mismatch')) return t('settings.netbird.checksumMismatch');
-    if (msg?.includes('riscv64')) return t('settings.netbird.notRiscv64');
-    if (msg?.includes('free space')) return t('settings.netbird.noSpace');
-    return msg || t('settings.netbird.failed');
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {

@@ -7,8 +7,13 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -214,4 +219,220 @@ func TestStatusJSON(t *testing.T) {
 		len(status.Peers.Details) != 2 || status.Peers.Details[0].ConnectionType != "P2P" {
 		t.Fatalf("unexpected status: %+v", status)
 	}
+}
+
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		a       string
+		b       string
+		want    int
+		wantErr bool
+	}{
+		{"0.84.1", "0.84.1", 0, false},
+		{"v0.84.1", "0.84.1", 0, false},
+		{"0.85.0", "0.84.1", 1, false},
+		{"0.84.1", "0.85.0", -1, false},
+		{"1.0.0", "0.99.99", 1, false},
+		{"0.100.0", "0.84.1", 1, false},
+		{"0.84.1", "0.100.0", -1, false},
+		{"0.85.0", "0.85.0-rc.1", 1, false},
+		{"0.85.0-rc.1", "0.85.0", -1, false},
+		{"0.85.0-rc.2", "0.85.0-rc.10", -1, false},
+		{"0.85.0-rc.10", "0.85.0-rc.2", 1, false},
+		{"0.85.0-1", "0.85.0-alpha", -1, false},
+		{"not-a-version", "0.84.1", 0, true},
+		{"0.84.1", "0.84", 0, true},
+	}
+
+	for _, tc := range cases {
+		got, err := compareVersions(tc.a, tc.b)
+		if (err != nil) != tc.wantErr {
+			t.Fatalf("compareVersions(%q, %q) err = %v, wantErr = %v", tc.a, tc.b, err, tc.wantErr)
+		}
+		if !tc.wantErr && got != tc.want {
+			t.Fatalf("compareVersions(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+func TestValidateManifest(t *testing.T) {
+	validSum := strings.Repeat("a", 64)
+	httpsSource := "https://github.com/Joinsider/NanoKVM-Netbird/releases/download/netbird-latest/netbird-latest.json"
+
+	t.Run("valid https url", func(t *testing.T) {
+		m := NetbirdManifest{
+			Version:   "v0.85.0",
+			URL:       "https://github.com/Joinsider/NanoKVM-Netbird/releases/download/netbird-v0.85.0/netbird_0.85.0_linux_riscv64.tar.gz",
+			SHA256:    strings.ToUpper(validSum),
+			SizeBytes: 15_000_000,
+		}
+		gotURL, err := validateManifest(&m, httpsSource)
+		if err != nil {
+			t.Fatalf("validateManifest returned unexpected error: %v", err)
+		}
+		if gotURL != m.URL || m.Version != "0.85.0" || m.SHA256 != validSum {
+			t.Fatalf("unexpected normalized manifest: %+v, url=%s", m, gotURL)
+		}
+	})
+
+	t.Run("valid relative name resolution", func(t *testing.T) {
+		m := NetbirdManifest{
+			Version: "0.85.0",
+			Name:    "netbird_0.85.0_linux_riscv64.tar.gz",
+			SHA256:  validSum,
+		}
+		gotURL, err := validateManifest(&m, httpsSource+"?now=123")
+		if err != nil {
+			t.Fatalf("validateManifest returned unexpected error: %v", err)
+		}
+		want := "https://github.com/Joinsider/NanoKVM-Netbird/releases/download/netbird-latest/netbird_0.85.0_linux_riscv64.tar.gz"
+		if gotURL != want {
+			t.Fatalf("resolved URL = %q, want %q", gotURL, want)
+		}
+	})
+
+	badCases := []struct {
+		name     string
+		manifest NetbirdManifest
+	}{
+		{
+			name: "https downgrade to http",
+			manifest: NetbirdManifest{
+				Version: "0.85.0",
+				URL:     "http://example.com/netbird_0.85.0_linux_riscv64.tar.gz",
+				SHA256:  validSum,
+			},
+		},
+		{
+			name: "missing sha256",
+			manifest: NetbirdManifest{
+				Version: "0.85.0",
+				URL:     "https://example.com/netbird_0.85.0_linux_riscv64.tar.gz",
+			},
+		},
+		{
+			name: "invalid sha256",
+			manifest: NetbirdManifest{
+				Version: "0.85.0",
+				URL:     "https://example.com/netbird_0.85.0_linux_riscv64.tar.gz",
+				SHA256:  "zzzz",
+			},
+		},
+		{
+			name: "invalid version",
+			manifest: NetbirdManifest{
+				Version: "latest",
+				URL:     "https://example.com/netbird_0.85.0_linux_riscv64.tar.gz",
+				SHA256:  validSum,
+			},
+		},
+		{
+			name: "size exceeds maxPackageBytes",
+			manifest: NetbirdManifest{
+				Version:   "0.85.0",
+				URL:       "https://example.com/netbird_0.85.0_linux_riscv64.tar.gz",
+				SHA256:    validSum,
+				SizeBytes: uint64(maxPackageBytes) + 1,
+			},
+		},
+		{
+			name: "name path traversal",
+			manifest: NetbirdManifest{
+				Version: "0.85.0",
+				Name:    "netbird_.._evil.tar.gz",
+				SHA256:  validSum,
+			},
+		},
+		{
+			name: "embedded credentials in url",
+			manifest: NetbirdManifest{
+				Version: "0.85.0",
+				URL:     "https://user:pass@example.com/netbird_0.85.0_linux_riscv64.tar.gz",
+				SHA256:  validSum,
+			},
+		},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := tc.manifest
+			if _, err := validateManifest(&m, httpsSource); !errors.Is(err, ErrInvalidManifest) {
+				t.Fatalf("validateManifest(%s) = %v, want ErrInvalidManifest", tc.name, err)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func withManifestHandler(t *testing.T, handler http.HandlerFunc) {
+	t.Helper()
+
+	old := manifestClient
+	manifestClient = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			resp := rec.Result()
+			resp.Request = req
+			return resp, nil
+		}),
+	}
+	t.Cleanup(func() {
+		manifestClient = old
+	})
+}
+
+func TestFetchManifest(t *testing.T) {
+	validSum := strings.Repeat("b", 64)
+	baseURL := "https://github.com/Joinsider/NanoKVM-Netbird/releases/download/netbird-latest"
+
+	t.Run("valid manifest", func(t *testing.T) {
+		withManifestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"version":"0.85.0","name":"netbird_0.85.0_linux_riscv64.tar.gz","url":"%s/pkg.tar.gz","sha256":"%s","size_bytes":1234}`, baseURL, validSum)
+		})
+
+		m, pkgURL, err := fetchManifest(baseURL + "/netbird-latest.json")
+		if err != nil {
+			t.Fatalf("fetchManifest error: %v", err)
+		}
+		if m.Version != "0.85.0" || m.SHA256 != validSum || m.SizeBytes != 1234 || pkgURL != baseURL+"/pkg.tar.gz" {
+			t.Fatalf("unexpected manifest %+v, pkgURL=%q", m, pkgURL)
+		}
+	})
+
+	t.Run("http 404", func(t *testing.T) {
+		withManifestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+			http.NotFound(w, r)
+		})
+
+		if _, _, err := fetchManifest(baseURL + "/missing.json"); !errors.Is(err, ErrManifestUnavailable) {
+			t.Fatalf("fetchManifest(404) = %v, want ErrManifestUnavailable", err)
+		}
+	})
+
+	t.Run("oversized body", func(t *testing.T) {
+		withManifestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), int(maxManifestBytes)+10))
+		})
+
+		if _, _, err := fetchManifest(baseURL + "/huge.json"); !errors.Is(err, ErrInvalidManifest) {
+			t.Fatalf("fetchManifest(oversized) = %v, want ErrInvalidManifest", err)
+		}
+	})
+
+	t.Run("malformed json", func(t *testing.T) {
+		withManifestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "{not-json")
+		})
+
+		if _, _, err := fetchManifest(baseURL + "/bad.json"); !errors.Is(err, ErrInvalidManifest) {
+			t.Fatalf("fetchManifest(malformed) = %v, want ErrInvalidManifest", err)
+		}
+	})
 }

@@ -48,11 +48,12 @@ type Security struct {
 	LoginMaxFailures     int `yaml:"loginMaxFailures"`
 }
 
-// NetBird points the NetBird extension at a prebuilt riscv64 client. NetBird
-// publishes no riscv64 release, so there is no default: without a URL the
-// binary is uploaded through the web UI instead. SHA256 is required whenever a
-// URL is set, so a swapped file on the server is never installed.
+// NetBird configures where the NetBird extension fetches prebuilt linux/riscv64
+// clients. By default it uses the GitHub release manifest from this fork;
+// ManifestURL overrides that manifest, and DownloadURL + SHA256 pin a single
+// package directly. Manual upload via the web UI works regardless.
 type NetBird struct {
+	ManifestURL string `yaml:"manifestUrl,omitempty"`
 	DownloadURL string `yaml:"downloadUrl,omitempty"`
 	SHA256      string `yaml:"sha256,omitempty"`
 }

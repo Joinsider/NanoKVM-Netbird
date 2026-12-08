@@ -1,12 +1,12 @@
 package netbird
 
 import (
-	"NanoKVM-Server/config"
 	"NanoKVM-Server/utils"
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"crypto/subtle"
 	"debug/elf"
 	"encoding/hex"
 	"errors"
@@ -53,7 +53,8 @@ func isInstalled() bool {
 }
 
 func downloadAvailable() bool {
-	return config.GetInstance().NetBird.DownloadURL != ""
+	conf := readNetbirdConfig()
+	return strings.TrimSpace(conf.DownloadURL) != "" || manifestURL(conf) != ""
 }
 
 func prepareWorkspace() error {
@@ -72,45 +73,67 @@ func prepareWorkspace() error {
 	return nil
 }
 
-// installFromURL fetches the configured package and installs it only when its
-// SHA256 matches the configured one.
-func installFromURL() error {
-	conf := config.GetInstance().NetBird
-	if conf.DownloadURL == "" {
-		return ErrNoDownloadURL
+// installFromConfig fetches the client from a pinned DownloadURL if configured
+// in server.yaml, or otherwise from the configured/default update manifest.
+func installFromConfig() (string, string, error) {
+	conf := readNetbirdConfig()
+	if rawURL := strings.TrimSpace(conf.DownloadURL); rawURL != "" {
+		if _, err := parseSHA256Hex(conf.SHA256); err != nil {
+			return "", "", ErrNoChecksum
+		}
+		return downloadAndInstall(rawURL, conf.SHA256, 0)
 	}
-	want := strings.ToLower(strings.TrimSpace(conf.SHA256))
-	if len(want) != sha256.Size*2 {
-		return ErrNoChecksum
+
+	manifest, pkgURL, err := fetchManifest(manifestURL(conf))
+	if err != nil {
+		return "", "", err
+	}
+	return downloadAndInstall(pkgURL, manifest.SHA256, manifest.SizeBytes)
+}
+
+// downloadAndInstall fetches a package and installs it only when its SHA256
+// (and optional byte size) matches the expected values.
+func downloadAndInstall(pkgURL, expectedSHA256 string, expectedSize uint64) (string, string, error) {
+	want, err := parseSHA256Hex(expectedSHA256)
+	if err != nil {
+		return "", "", ErrNoChecksum
 	}
 
 	if err := prepareWorkspace(); err != nil {
-		return err
+		return "", "", err
 	}
 	defer func() {
 		_ = os.RemoveAll(Workspace)
 	}()
 
-	req, err := utils.NewAuthenticatedRequest(http.MethodGet, conf.DownloadURL, nil)
+	req, err := utils.NewAuthenticatedRequest(http.MethodGet, pkgURL, nil)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 
 	pkg := filepath.Join(Workspace, "package")
-	if _, err := utils.Download(req, pkg, maxPackageBytes, nil); err != nil {
-		return err
+	info, err := utils.Download(req, pkg, maxPackageBytes, nil)
+	if err != nil {
+		return "", "", err
+	}
+	if expectedSize > 0 && uint64(info.Written) != expectedSize {
+		return "", "", ErrPackageSizeMismatch
 	}
 
 	got, err := fileSHA256(pkg)
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	if got != want {
+	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 		log.Errorf("netbird package sha256 %s, expected %s", got, want)
-		return ErrChecksum
+		return "", "", ErrChecksum
 	}
 
-	return installPackage(pkg)
+	version, err := installPackage(pkg)
+	if err != nil {
+		return "", "", err
+	}
+	return version, got, nil
 }
 
 // receivePackage streams one uploaded package into the workspace and returns
@@ -139,40 +162,41 @@ func receivePackage(r io.Reader) (string, string, error) {
 	return pkg, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func installPackage(pkg string) error {
+func installPackage(pkg string) (string, error) {
 	binary := pkg
 	gz, err := isGzip(pkg)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if gz {
 		binary = filepath.Join(Workspace, "netbird")
 		if err := extractBinary(pkg, binary); err != nil {
-			return err
+			return "", err
 		}
 		_ = os.Remove(pkg)
 	}
 
 	if err := checkRiscv64(binary); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Chmod(binary, 0o755); err != nil {
-		return err
+		return "", err
 	}
 
 	// Run it once from the workspace: a binary that does not start here would
 	// otherwise only fail later inside the init script.
 	version, err := runVersion(binary)
 	if err != nil {
-		return fmt.Errorf("netbird binary does not run: %w", err)
+		return "", fmt.Errorf("netbird binary does not run: %w", err)
 	}
 
 	if err := utils.MoveFile(binary, NetbirdPath); err != nil {
-		return err
+		return "", err
 	}
 
-	log.Infof("installed netbird %s", version)
-	return nil
+	normalized := normalizeVersion(version)
+	log.Infof("installed netbird %s", normalized)
+	return normalized, nil
 }
 
 func runVersion(binary string) (string, error) {

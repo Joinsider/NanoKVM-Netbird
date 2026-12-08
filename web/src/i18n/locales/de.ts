@@ -735,6 +735,32 @@ const de = {
         uninstall: 'NetBird deinstallieren',
         uninstallDesc:
           'NetBird wirklich deinstallieren? Die Registrierung in /etc/netbird bleibt erhalten.',
+        update: 'NetBird aktualisieren',
+        updateTitle: 'NetBird aktualisieren',
+        updateBtn: 'Aktualisieren',
+        onlineUpdate: 'Online-Aktualisierung',
+        checkUpdate: 'Prüfen',
+        checkingUpdate: 'Suche nach Aktualisierungen...',
+        currentVersion: 'Installierte Version',
+        latestVersion: 'Verfügbare Version',
+        updateAvailable: 'Update verfügbar',
+        upToDate: 'Aktuell',
+        updateToVersion: 'Auf {{version}} aktualisieren',
+        updating: 'Wird aktualisiert...',
+        updateFailed: 'Aktualisierung fehlgeschlagen.',
+        updateUploadTitle: 'Manuell hochladen',
+        updateUploadDesc:
+          'Lade eine für linux/riscv64 kompilierte netbird-Binary oder ein .tar.gz hoch. Die Konfiguration in /etc/netbird bleibt erhalten.',
+        updateRestartWarning:
+          'NetBird wird nach dem Austausch kurz neu gestartet. Wenn du über NetBird verbunden bist, ist die Verbindung für einige Sekunden unterbrochen.',
+        restartingAfterUpdate: 'NetBird wird neu gestartet, warte auf Verbindung...',
+        restartTimeout:
+          'NetBird wird noch neu gestartet. Falls du über NetBird verbunden bist, lade die Seite in einigen Sekunden neu.',
+        installInProgress: 'Es läuft bereits eine Installation oder Aktualisierung.',
+        manifestUnavailable: 'Update-Manifest konnte nicht geladen werden.',
+        invalidManifest: 'Das Update-Manifest ist ungültig.',
+        sizeMismatch: 'Die Dateigröße stimmt nicht mit dem Manifest überein.',
+        packageTooLarge: 'Das Paket überschreitet die maximal erlaubte Größe.',
         okBtn: 'Ja',
         cancelBtn: 'Nein'
       },
