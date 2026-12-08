@@ -9,6 +9,7 @@ import { Device } from './device.tsx';
 import { Header } from './header.tsx';
 import { Install } from './install.tsx';
 import { Login } from './login.tsx';
+import { OptionsModal } from './options.tsx';
 import { Run } from './run.tsx';
 import type { Status } from './types.ts';
 import { UpdateModal } from './update.tsx';
@@ -23,6 +24,7 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<Status>();
   const [errMsg, setErrMsg] = useState('');
+  const [isOptionsOpen, setIsOptionsOpen] = useState(false);
   const [isUpdateOpen, setIsUpdateOpen] = useState(false);
 
   useEffect(() => {
@@ -57,6 +59,7 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
       <Header
         status={status}
         onSuccess={getStatus}
+        onOpenOptions={() => setIsOptionsOpen(true)}
         onOpenUpdate={() => setIsUpdateOpen(true)}
       />
       <Divider className="opacity-50" />
@@ -99,16 +102,28 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
       )}
 
       {status && status.state !== 'notInstall' && (
-        <UpdateModal
-          open={isUpdateOpen}
-          status={status}
-          setIsLocked={setIsLocked}
-          onClose={() => setIsUpdateOpen(false)}
-          onSuccess={() => {
-            setIsUpdateOpen(false);
-            getStatus();
-          }}
-        />
+        <>
+          <OptionsModal
+            open={isOptionsOpen}
+            status={status}
+            setIsLocked={setIsLocked}
+            onClose={() => setIsOptionsOpen(false)}
+            onSuccess={() => {
+              setIsOptionsOpen(false);
+              getStatus();
+            }}
+          />
+          <UpdateModal
+            open={isUpdateOpen}
+            status={status}
+            setIsLocked={setIsLocked}
+            onClose={() => setIsUpdateOpen(false)}
+            onSuccess={() => {
+              setIsUpdateOpen(false);
+              getStatus();
+            }}
+          />
+        </>
       )}
     </>
   );

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,20 +52,19 @@ func TestValidateLogin(t *testing.T) {
 }
 
 func TestLoginArgs(t *testing.T) {
+	oldPath := optionsPath
+	optionsPath = filepath.Join(t.TempDir(), "netbird-options.json")
+	t.Cleanup(func() { optionsPath = oldPath })
+
 	args := loginArgs("https://netbird.example.com:443", "nanokvm")
 	want := []string{
-		"up", "--disable-dns", "--disable-client-routes", "--disable-server-routes",
+		"up", "--disable-dns=true", "--disable-client-routes=true", "--disable-server-routes=true",
 		"--wireguard-port", "51821", "--no-browser",
-		"--management-url", "https://netbird.example.com:443",
 		"--hostname", "nanokvm",
+		"--management-url", "https://netbird.example.com:443",
 	}
-	if len(args) != len(want) {
+	if !slices.Equal(args, want) {
 		t.Fatalf("loginArgs = %v, want %v", args, want)
-	}
-	for i := range want {
-		if args[i] != want[i] {
-			t.Fatalf("loginArgs = %v, want %v", args, want)
-		}
 	}
 }
 
@@ -435,4 +435,264 @@ func TestFetchManifest(t *testing.T) {
 			t.Fatalf("fetchManifest(malformed) = %v, want ErrInvalidManifest", err)
 		}
 	})
+}
+
+func TestParseSupportedUpFlags(t *testing.T) {
+	help := []byte(`Connect to the NetBird network.
+
+Usage:
+  netbird up [flags]
+
+Flags:
+      --allow-server-ssh                    Allow SSH server on peer
+      --disable-dns                         Disable DNS
+      --enable-pq-mlkem                     [Experimental] Enable ML-KEM
+  -h, --help                                help for up
+  -n, --hostname string                     Sets a custom hostname
+      --mtu uint16                          Set MTU (default 1280)
+      --wireguard-port uint16               WireGuard listening port
+
+Global Flags:
+      --daemon-addr string   Daemon service address
+  -l, --log-level string     sets NetBird log level
+`)
+
+	got := parseSupportedUpFlags(help)
+	for _, want := range []string{"allow-server-ssh", "disable-dns", "enable-pq-mlkem", "help", "hostname", "mtu", "wireguard-port"} {
+		if !got[want] {
+			t.Fatalf("expected flag %q to be parsed from help output", want)
+		}
+	}
+	for _, globalFlag := range []string{"daemon-addr", "log-level"} {
+		if got[globalFlag] {
+			t.Fatalf("global flag %q should not be in supported up flags", globalFlag)
+		}
+	}
+}
+
+func TestBuildUpArgsVersionCompatibility(t *testing.T) {
+	opts := defaultNetbirdOptions()
+	opts.AllowServerSSH = true
+	opts.EnableSSHRoot = true
+	opts.Hostname = "saved-host"
+	opts.ExtraFlags = `--extra-dns-labels "lab1,lab2"`
+
+	// 0.84.1 does not support enable-pq-mlkem, pq-mlkem-strict, or force-relay.
+	v084Supported := map[string]bool{
+		"disable-dns":           true,
+		"disable-client-routes": true,
+		"disable-server-routes": true,
+		"allow-server-ssh":      true,
+		"enable-ssh-root":       true,
+		"mtu":                   true,
+		"wireguard-port":        true,
+		"hostname":              true,
+	}
+	args84, err := buildUpArgs(opts, v084Supported, "")
+	if err != nil {
+		t.Fatalf("buildUpArgs(0.84.1) error: %v", err)
+	}
+	joined84 := strings.Join(args84, " ")
+	if strings.Contains(joined84, "enable-pq-mlkem") || strings.Contains(joined84, "force-relay") {
+		t.Fatalf("0.84.1 args unexpectedly included unsupported flag: %v", args84)
+	}
+	want84 := []string{
+		"up", "--disable-dns=true", "--disable-client-routes=true", "--disable-server-routes=true",
+		"--allow-server-ssh=true", "--enable-ssh-root=true",
+		"--wireguard-port", "51821", "--mtu", "1280", "--no-browser",
+		"--hostname", "saved-host", "--extra-dns-labels", "lab1,lab2",
+	}
+	if !slices.Equal(args84, want84) {
+		t.Fatalf("args84 = %v, want %v", args84, want84)
+	}
+
+	// 0.85.0 includes enable-pq-mlkem, pq-mlkem-strict, and force-relay; explicit
+	// =true/=false ensures toggling flags off clears saved NetBird config state.
+	v085Supported := map[string]bool{
+		"disable-dns":           true,
+		"disable-client-routes": true,
+		"disable-server-routes": true,
+		"force-relay":           true,
+		"enable-pq-mlkem":       true,
+		"pq-mlkem-strict":       true,
+		"allow-server-ssh":      true,
+		"enable-ssh-root":       true,
+		"mtu":                   true,
+		"wireguard-port":        true,
+		"hostname":              true,
+	}
+	opts.EnablePQMlkem = true
+	args85, err := buildUpArgs(opts, v085Supported, "login-override")
+	if err != nil {
+		t.Fatalf("buildUpArgs(0.85.0) error: %v", err)
+	}
+	want85 := []string{
+		"up", "--disable-dns=true", "--disable-client-routes=true", "--disable-server-routes=true",
+		"--force-relay=false", "--enable-pq-mlkem=true", "--pq-mlkem-strict=false",
+		"--allow-server-ssh=true", "--enable-ssh-root=true",
+		"--wireguard-port", "51821", "--mtu", "1280", "--no-browser",
+		"--hostname", "login-override", "--extra-dns-labels", "lab1,lab2",
+	}
+	if !slices.Equal(args85, want85) {
+		t.Fatalf("args85 = %v, want %v", args85, want85)
+	}
+}
+
+func TestValidateOptions(t *testing.T) {
+	v084Supported := map[string]bool{
+		"disable-dns":           true,
+		"disable-client-routes": true,
+		"disable-server-routes": true,
+		"allow-server-ssh":      true,
+	}
+	v085Supported := map[string]bool{
+		"disable-dns":           true,
+		"disable-client-routes": true,
+		"disable-server-routes": true,
+		"enable-pq-mlkem":       true,
+		"pq-mlkem-strict":       true,
+		"allow-server-ssh":      true,
+		"extra-dns-labels":      true,
+	}
+
+	t.Run("rejects unsupported enablePqMlkem on 0.84.1", func(t *testing.T) {
+		opts := defaultNetbirdOptions()
+		opts.EnablePQMlkem = true
+		if _, err := validateOptions(&opts, v084Supported); !errors.Is(err, ErrUnsupportedFlag) {
+			t.Fatalf("validateOptions = %v, want ErrUnsupportedFlag", err)
+		}
+	})
+
+	t.Run("accepts enablePqMlkem on 0.85.0 and normalizes dependent toggles", func(t *testing.T) {
+		opts := defaultNetbirdOptions()
+		opts.EnablePQMlkem = false
+		opts.PQMlkemStrict = true
+		opts.AllowServerSSH = false
+		opts.EnableSSHRoot = true
+		opts.Hostname = " nanokvm-1 "
+		opts.ExtraFlags = " --extra-dns-labels lab "
+		if _, err := validateOptions(&opts, v085Supported); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if opts.PQMlkemStrict || opts.EnableSSHRoot || opts.Hostname != "nanokvm-1" || opts.ExtraFlags != "--extra-dns-labels lab" {
+			t.Fatalf("unexpected normalized options: %+v", opts)
+		}
+	})
+
+	t.Run("rejects unsupported extra flag", func(t *testing.T) {
+		opts := defaultNetbirdOptions()
+		opts.ExtraFlags = "--nonexistent-netbird-flag"
+		if _, err := validateOptions(&opts, v085Supported); !errors.Is(err, ErrUnsupportedFlag) {
+			t.Fatalf("unsupported extra flag = %v, want ErrUnsupportedFlag", err)
+		}
+	})
+
+	t.Run("rejects invalid port mtu hostname", func(t *testing.T) {
+		badPort := defaultNetbirdOptions()
+		badPort.WireguardPort = 70000
+		if _, err := validateOptions(&badPort, nil); !errors.Is(err, ErrInvalidWireguardPort) {
+			t.Fatalf("bad port = %v, want ErrInvalidWireguardPort", err)
+		}
+
+		badMTU := defaultNetbirdOptions()
+		badMTU.MTU = 100
+		if _, err := validateOptions(&badMTU, nil); !errors.Is(err, ErrInvalidMTU) {
+			t.Fatalf("bad mtu = %v, want ErrInvalidMTU", err)
+		}
+
+		badHost := defaultNetbirdOptions()
+		badHost.Hostname = "--bad"
+		if _, err := validateOptions(&badHost, nil); !errors.Is(err, ErrInvalidHostname) {
+			t.Fatalf("bad hostname = %v, want ErrInvalidHostname", err)
+		}
+	})
+}
+
+func TestParseExtraFlags(t *testing.T) {
+	tokens, names, err := parseExtraFlags(`--dns-resolver-address 127.0.0.1:5053 --extra-dns-labels="a,b" --enable-local-metrics`)
+	if err != nil {
+		t.Fatalf("parseExtraFlags returned error: %v", err)
+	}
+	wantTokens := []string{"--dns-resolver-address", "127.0.0.1:5053", "--extra-dns-labels=a,b", "--enable-local-metrics"}
+	wantNames := []string{"dns-resolver-address", "extra-dns-labels", "enable-local-metrics"}
+	if !slices.Equal(tokens, wantTokens) || !slices.Equal(names, wantNames) {
+		t.Fatalf("got tokens=%v names=%v", tokens, names)
+	}
+
+	emptyTokens, _, err := parseExtraFlags(`--extra-dns-labels ""`)
+	if err != nil || !slices.Equal(emptyTokens, []string{"--extra-dns-labels", ""}) {
+		t.Fatalf("empty quoted arg = %v, %v", emptyTokens, err)
+	}
+
+	badCases := []struct {
+		name string
+		raw  string
+		want error
+	}{
+		{"short flag", "-F", ErrInvalidExtraFlags},
+		{"blocked config", "--config /tmp/x", ErrBlockedFlag},
+		{"blocked setup key", "--setup-key=secret", ErrBlockedFlag},
+		{"managed flag", "--enable-pq-mlkem", ErrManagedFlag},
+		{"managed disable dns", "--disable-dns=false", ErrManagedFlag},
+		{"leading positional", "extra-arg --enable-local-metrics", ErrInvalidExtraFlags},
+		{"positional after equals", "--enable-local-metrics=true extra-arg", ErrInvalidExtraFlags},
+		{"consecutive positional", "--dns-resolver-address 127.0.0.1:5053 extra-arg", ErrInvalidExtraFlags},
+		{"unclosed quote", `--extra-dns-labels "abc`, ErrInvalidExtraFlags},
+		{"control char", "--enable-local-metrics\n--allow-server-vnc", ErrInvalidExtraFlags},
+	}
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := parseExtraFlags(tc.raw); !errors.Is(err, tc.want) {
+				t.Fatalf("parseExtraFlags(%q) = %v, want %v", tc.raw, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestOptionsPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "netbird-options.json")
+
+	// Missing file returns defaults.
+	opts, err := loadOptionsFromPath(path)
+	if err != nil {
+		t.Fatalf("loadOptionsFromPath missing error: %v", err)
+	}
+	if !opts.DisableDNS || !opts.DisableClientRoutes || !opts.DisableServerRoutes ||
+		opts.WireguardPort != WireguardPort || opts.MTU != DefaultMTU {
+		t.Fatalf("unexpected default options: %+v", opts)
+	}
+
+	// Roundtrip save and load.
+	opts.EnablePQMlkem = true
+	opts.AllowServerSSH = true
+	opts.EnableSSHRoot = true
+	opts.WireguardPort = 51822
+	opts.MTU = 1420
+	opts.Hostname = "nanokvm-lab"
+	opts.ExtraFlags = "--enable-local-metrics"
+	if err := saveOptionsToPath(path, opts); err != nil {
+		t.Fatalf("saveOptionsToPath error: %v", err)
+	}
+	loaded, err := loadOptionsFromPath(path)
+	if err != nil {
+		t.Fatalf("loadOptionsFromPath error: %v", err)
+	}
+	if loaded != opts {
+		t.Fatalf("loaded %+v, want %+v", loaded, opts)
+	}
+
+	// Partial JSON keeps default true fields intact.
+	partial := filepath.Join(t.TempDir(), "partial.json")
+	if err := os.WriteFile(partial, []byte(`{"enablePqMlkem":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pOpts, err := loadOptionsFromPath(partial)
+	if err != nil {
+		t.Fatalf("loadOptionsFromPath partial error: %v", err)
+	}
+	if !pOpts.DisableDNS || !pOpts.DisableClientRoutes || !pOpts.DisableServerRoutes || !pOpts.EnablePQMlkem ||
+		pOpts.WireguardPort != WireguardPort || pOpts.MTU != DefaultMTU {
+		t.Fatalf("partial JSON did not preserve defaults: %+v", pOpts)
+	}
 }

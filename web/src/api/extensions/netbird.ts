@@ -25,6 +25,41 @@ export type UpdateResultData = {
   restarting: boolean;
 };
 
+export type NetbirdOptions = {
+  disableDns: boolean;
+  disableClientRoutes: boolean;
+  disableServerRoutes: boolean;
+  disableFirewall: boolean;
+  disableIpv6: boolean;
+  blockLanAccess: boolean;
+  blockInbound: boolean;
+  forceRelay: boolean;
+  networkMonitor: boolean;
+  enablePqMlkem: boolean;
+  pqMlkemStrict: boolean;
+  allowServerSsh: boolean;
+  enableSshRoot: boolean;
+  enableSshSftp: boolean;
+  enableSshLocalPortForwarding: boolean;
+  enableSshRemotePortForwarding: boolean;
+  allowRemoteJobs: boolean;
+  wireguardPort: number;
+  mtu: number;
+  hostname: string;
+  extraFlags: string;
+};
+
+export type GetOptionsData = {
+  options: NetbirdOptions;
+  supportedFlags: string[];
+  lastApplyError?: string;
+};
+
+export type SetOptionsData = {
+  options: NetbirdOptions;
+  applying: boolean;
+};
+
 // install netbird from the download url configured on the device
 export function install() {
   return http.post('/api/extensions/netbird/install', undefined, { timeout: UPLOAD_TIMEOUT });
@@ -94,4 +129,14 @@ export function login(data: LoginRequest) {
 // remove this device from the netbird network
 export function logout() {
   return http.post('/api/extensions/netbird/logout');
+}
+
+// get saved netbird `up` flags and supported flags
+export function getOptions() {
+  return http.get('/api/extensions/netbird/options');
+}
+
+// save and apply netbird `up` flags
+export function setOptions(options: NetbirdOptions) {
+  return http.post('/api/extensions/netbird/options', options, { timeout: LOGIN_TIMEOUT });
 }

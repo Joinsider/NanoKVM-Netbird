@@ -58,3 +58,38 @@ type UpdateNetbirdRsp struct {
 	SHA256     string `json:"sha256"`
 	Restarting bool   `json:"restarting"`
 }
+
+type NetbirdOptions struct {
+	DisableDNS                    bool   `json:"disableDns"`
+	DisableClientRoutes           bool   `json:"disableClientRoutes"`
+	DisableServerRoutes           bool   `json:"disableServerRoutes"`
+	DisableFirewall               bool   `json:"disableFirewall"`
+	DisableIPv6                   bool   `json:"disableIpv6"`
+	BlockLANAccess                bool   `json:"blockLanAccess"`
+	BlockInbound                  bool   `json:"blockInbound"`
+	ForceRelay                    bool   `json:"forceRelay"`
+	NetworkMonitor                bool   `json:"networkMonitor"`
+	EnablePQMlkem                 bool   `json:"enablePqMlkem"`
+	PQMlkemStrict                 bool   `json:"pqMlkemStrict"`
+	AllowServerSSH                bool   `json:"allowServerSsh"`
+	EnableSSHRoot                 bool   `json:"enableSshRoot"`
+	EnableSSHSFTP                 bool   `json:"enableSshSftp"`
+	EnableSSHLocalPortForwarding  bool   `json:"enableSshLocalPortForwarding"`
+	EnableSSHRemotePortForwarding bool   `json:"enableSshRemotePortForwarding"`
+	AllowRemoteJobs               bool   `json:"allowRemoteJobs"`
+	WireguardPort                 int    `json:"wireguardPort"`
+	MTU                           int    `json:"mtu"`
+	Hostname                      string `json:"hostname"`
+	ExtraFlags                    string `json:"extraFlags"`
+}
+
+type GetNetbirdOptionsRsp struct {
+	Options        NetbirdOptions `json:"options"`
+	SupportedFlags []string       `json:"supportedFlags"`
+	LastApplyError string         `json:"lastApplyError,omitempty"`
+}
+
+type SetNetbirdOptionsRsp struct {
+	Options  NetbirdOptions `json:"options"`
+	Applying bool           `json:"applying"`
+}

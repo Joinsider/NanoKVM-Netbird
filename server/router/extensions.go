@@ -58,4 +58,6 @@ func netbirdRouter(r *gin.Engine) {
 	api.POST("/upload", middleware.RequirePermission(authn.PermUpdate), nb.Upload)
 	api.GET("/update", nb.CheckUpdate)
 	api.POST("/update", middleware.RequirePermission(authn.PermUpdate), nb.Update)
+	api.GET("/options", nb.GetOptions)
+	api.POST("/options", nb.SetOptions)
 }

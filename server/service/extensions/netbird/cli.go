@@ -1,6 +1,7 @@
 package netbird
 
 import (
+	"NanoKVM-Server/proto"
 	"NanoKVM-Server/utils"
 	"bufio"
 	"bytes"
@@ -13,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -142,22 +142,33 @@ func (c *Cli) Stop() error {
 	return os.Remove(ScriptPath)
 }
 
-// upArgs are the flags every `netbird up` carries. DNS and routes stay off:
-// the device only has to be reachable, and it must never take over the
-// resolver or the routing table of the network it sits in.
+// upArgs builds `netbird up` arguments from the saved options file and the
+// flags supported by the installed client binary.
 func upArgs() []string {
-	return []string{
-		"up",
-		"--disable-dns",
-		"--disable-client-routes",
-		"--disable-server-routes",
-		"--wireguard-port", strconv.Itoa(WireguardPort),
-		"--no-browser",
+	opts, err := loadOptions()
+	if err != nil {
+		log.Warnf("failed to load netbird options, using defaults: %s", err)
+		opts = defaultNetbirdOptions()
 	}
+	args, err := buildUpArgs(opts, supportedUpFlags(), "")
+	if err != nil {
+		log.Warnf("failed to build netbird up args, using defaults: %s", err)
+		args, _ = buildUpArgs(defaultNetbirdOptions(), supportedUpFlags(), "")
+	}
+	return args
 }
 
 func (c *Cli) Up() error {
 	_, err := run(loginTimeout, upArgs()...)
+	return err
+}
+
+func (c *Cli) UpWithOptions(opts proto.NetbirdOptions) error {
+	args, err := buildUpArgs(opts, supportedUpFlags(), "")
+	if err != nil {
+		return err
+	}
+	_, err = run(loginTimeout, args...)
 	return err
 }
 
@@ -219,12 +230,18 @@ func ValidateLogin(managementURL, setupKey, hostname string) error {
 }
 
 func loginArgs(managementURL, hostname string) []string {
-	args := upArgs()
+	opts, err := loadOptions()
+	if err != nil {
+		log.Warnf("failed to load netbird options, using defaults: %s", err)
+		opts = defaultNetbirdOptions()
+	}
+	args, err := buildUpArgs(opts, supportedUpFlags(), hostname)
+	if err != nil {
+		log.Warnf("failed to build netbird login args, using defaults: %s", err)
+		args, _ = buildUpArgs(defaultNetbirdOptions(), supportedUpFlags(), hostname)
+	}
 	if managementURL != "" {
 		args = append(args, "--management-url", managementURL)
-	}
-	if hostname != "" {
-		args = append(args, "--hostname", hostname)
 	}
 	return args
 }

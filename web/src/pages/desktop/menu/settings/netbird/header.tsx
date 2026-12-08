@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
-import { Popconfirm, Popover } from 'antd';
-import { CircleStopIcon, EllipsisIcon, LoaderIcon, RotateCwIcon } from 'lucide-react';
+import { Popconfirm, Popover, Tooltip } from 'antd';
+import {
+  CircleStopIcon,
+  EllipsisIcon,
+  LoaderIcon,
+  RotateCwIcon,
+  SlidersHorizontalIcon
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/netbird.ts';
@@ -14,12 +20,13 @@ import { Uninstall } from './uninstall.tsx';
 type HeaderProps = {
   status: Status | undefined;
   onSuccess: () => void;
+  onOpenOptions: () => void;
   onOpenUpdate: () => void;
 };
 
 type Loading = '' | 'restarting' | 'stopping';
 
-export const Header = ({ status, onSuccess, onOpenUpdate }: HeaderProps) => {
+export const Header = ({ status, onSuccess, onOpenOptions, onOpenUpdate }: HeaderProps) => {
   const { t } = useTranslation();
   const { hasPermission } = useAuth();
 
@@ -103,41 +110,61 @@ export const Header = ({ status, onSuccess, onOpenUpdate }: HeaderProps) => {
           </>
         )}
 
-        {/* more button */}
+        {/* options button & more menu */}
         {state && state !== 'notInstall' && (
-          <Popover
-            open={popoverOpen}
-            onOpenChange={setPopoverOpen}
-            content={
-              <div className="flex min-w-[250px] flex-col">
-                {/* Memory and swap are device settings, which netbird alone does not reach. */}
-                {hasPermission('device') && (
-                  <>
-                    <Memory />
-                    <Swap />
-                  </>
-                )}
-                {hasPermission('update') && (
+          <>
+            <Tooltip title={t('settings.netbird.optionsMenu')}>
+              <div
+                className="flex cursor-pointer rounded p-1 text-neutral-300 hover:bg-neutral-700/50 hover:text-white"
+                onClick={onOpenOptions}
+              >
+                <SlidersHorizontalIcon size={18} />
+              </div>
+            </Tooltip>
+
+            <Popover
+              open={popoverOpen}
+              onOpenChange={setPopoverOpen}
+              content={
+                <div className="flex min-w-[250px] flex-col">
+                  {/* Memory and swap are device settings, which netbird alone does not reach. */}
+                  {hasPermission('device') && (
+                    <>
+                      <Memory />
+                      <Swap />
+                    </>
+                  )}
                   <div
                     className="flex h-[30px] cursor-pointer items-center space-x-1 rounded px-2 py-1 text-neutral-300 hover:bg-neutral-700/70"
                     onClick={() => {
                       setPopoverOpen(false);
-                      onOpenUpdate();
+                      onOpenOptions();
                     }}
                   >
-                    <span>{t('settings.netbird.update')}</span>
+                    <span>{t('settings.netbird.optionsMenu')}</span>
                   </div>
-                )}
-                <Uninstall viaNetbird={viaNetbird} onSuccess={onSuccess} />
+                  {hasPermission('update') && (
+                    <div
+                      className="flex h-[30px] cursor-pointer items-center space-x-1 rounded px-2 py-1 text-neutral-300 hover:bg-neutral-700/70"
+                      onClick={() => {
+                        setPopoverOpen(false);
+                        onOpenUpdate();
+                      }}
+                    >
+                      <span>{t('settings.netbird.update')}</span>
+                    </div>
+                  )}
+                  <Uninstall viaNetbird={viaNetbird} onSuccess={onSuccess} />
+                </div>
+              }
+              placement="bottom"
+              trigger="click"
+            >
+              <div className="flex cursor-pointer rounded p-1 text-white hover:bg-neutral-700/50">
+                <EllipsisIcon size={18} />
               </div>
-            }
-            placement="bottom"
-            trigger="click"
-          >
-            <div className="flex cursor-pointer rounded p-1 text-white hover:bg-neutral-700/50">
-              <EllipsisIcon size={18} />
-            </div>
-          </Popover>
+            </Popover>
+          </>
         )}
       </div>
     </div>

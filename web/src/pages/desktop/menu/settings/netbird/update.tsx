@@ -6,7 +6,12 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/netbird.ts';
 
-import { formatNetbirdError, normalizeVersion, type Status } from './types.ts';
+import {
+  formatNetbirdError,
+  normalizeVersion,
+  pollNetbirdStatus,
+  type Status
+} from './types.ts';
 
 type UpdateModalProps = {
   open: boolean;
@@ -18,11 +23,6 @@ type UpdateModalProps = {
 
 type CheckState = 'idle' | 'checking' | 'ready' | 'error';
 type ActionState = '' | 'updating' | 'uploading' | 'restarting';
-
-const POLL_INITIAL_DELAY_MS = 2500;
-const POLL_INTERVAL_MS = 2000;
-const POLL_STATUS_TIMEOUT_MS = 5000;
-const POLL_MAX_ATTEMPTS = 20;
 
 function formatSize(bytes: number) {
   if (!bytes || bytes <= 0) return '';
@@ -44,7 +44,7 @@ export const UpdateModal = ({
   const mountedRef = useRef(true);
   const checkSeqRef = useRef(0);
   const pollSeqRef = useRef(0);
-  const pollTimerRef = useRef<number | null>(null);
+  const cancelPollRef = useRef<(() => void) | null>(null);
 
   const [checkState, setCheckState] = useState<CheckState>('idle');
   const [checkData, setCheckData] = useState<api.UpdateCheckData | null>(null);
@@ -55,10 +55,8 @@ export const UpdateModal = ({
   const [restartingNote, setRestartingNote] = useState(false);
 
   const clearPollTimer = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
+    cancelPollRef.current?.();
+    cancelPollRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -112,45 +110,24 @@ export const UpdateModal = ({
       const pollSeq = ++pollSeqRef.current;
       clearPollTimer();
 
-      const poll = (attempt: number) => {
-        if (!mountedRef.current || pollSeq !== pollSeqRef.current) return;
-
-        api
-          .getStatus(POLL_STATUS_TIMEOUT_MS)
-          .then((rsp) => {
-            if (!mountedRef.current || pollSeq !== pollSeqRef.current) return;
-
-            const next = rsp.code === 0 ? (rsp.data as Status | undefined) : undefined;
-            const currentVer = normalizeVersion(next?.version || '');
-            const versionMatches =
-              !targetVersion || currentVer === targetVersion || attempt >= 8;
-
-            if (next && next.state !== 'notRunning' && versionMatches) {
-              setActionState('');
-              setIsLocked(false);
-              onSuccess();
-              return;
-            }
-
-            scheduleNext(attempt);
-          })
-          .catch(() => {
-            if (!mountedRef.current || pollSeq !== pollSeqRef.current) return;
-            scheduleNext(attempt);
-          });
-      };
-
-      const scheduleNext = (attempt: number) => {
-        if (attempt >= POLL_MAX_ATTEMPTS) {
+      cancelPollRef.current = pollNetbirdStatus({
+        isReady: (next, attempt) => {
+          const currentVer = normalizeVersion(next.version || '');
+          const versionMatches = !targetVersion || currentVer === targetVersion || attempt >= 8;
+          return next.state !== 'notRunning' && versionMatches;
+        },
+        onReady: () => {
+          setActionState('');
+          setIsLocked(false);
+          onSuccess();
+        },
+        onTimeout: () => {
           setActionState('');
           setIsLocked(false);
           setRestartingNote(true);
-          return;
-        }
-        pollTimerRef.current = window.setTimeout(() => poll(attempt + 1), POLL_INTERVAL_MS);
-      };
-
-      pollTimerRef.current = window.setTimeout(() => poll(1), POLL_INITIAL_DELAY_MS);
+        },
+        isCancelled: () => !mountedRef.current || pollSeq !== pollSeqRef.current
+      });
     },
     [clearPollTimer, onSuccess, setIsLocked]
   );

@@ -1,6 +1,8 @@
 package netbird
 
 import (
+	"NanoKVM-Server/authn"
+	"NanoKVM-Server/middleware"
 	"NanoKVM-Server/proto"
 	"crypto/subtle"
 	"errors"
@@ -29,7 +31,24 @@ var StateMap = map[string]proto.NetbirdState{
 }
 
 // installMu keeps two installs from sharing the workspace.
-var installMu sync.Mutex
+var (
+	installMu      sync.Mutex
+	applyMu        sync.Mutex
+	applyErrMu     sync.Mutex
+	lastApplyError string
+)
+
+func getLastApplyError() string {
+	applyErrMu.Lock()
+	defer applyErrMu.Unlock()
+	return lastApplyError
+}
+
+func setLastApplyError(msg string) {
+	applyErrMu.Lock()
+	defer applyErrMu.Unlock()
+	lastApplyError = msg
+}
 
 func NewService() *Service {
 	return &Service{}
@@ -475,6 +494,117 @@ func (s *Service) GetStatus(c *gin.Context) {
 
 	rsp.OkRspWithData(c, &data)
 	log.Debugf("get netbird status successfully")
+}
+
+// GetOptions returns the persisted NetBird `up` options, the flags supported
+// by the installed NetBird binary, and any last async apply error.
+func (s *Service) GetOptions(c *gin.Context) {
+	var rsp proto.Response
+
+	opts, err := loadOptions()
+	if err != nil {
+		log.Errorf("failed to load netbird options: %s", err)
+		rsp.ErrRsp(c, -1, "failed to load netbird options")
+		return
+	}
+
+	rsp.OkRspWithData(c, &proto.GetNetbirdOptionsRsp{
+		Options:        opts,
+		SupportedFlags: sortedFlagNames(supportedUpFlags()),
+		LastApplyError: getLastApplyError(),
+	})
+}
+
+// SetOptions validates and persists NetBird `up` options. When NetBird is
+// currently connected or connecting, it cycles `down` then `up` asynchronously
+// after responding so changes over NetBird itself do not drop the HTTP reply.
+func (s *Service) SetOptions(c *gin.Context) {
+	var req proto.NetbirdOptions
+	var rsp proto.Response
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		rsp.ErrRsp(c, -1, "invalid arguments")
+		return
+	}
+
+	if !applyMu.TryLock() {
+		rsp.ErrRsp(c, -2, "apply in progress")
+		return
+	}
+	asyncApply := false
+	defer func() {
+		if !asyncApply {
+			applyMu.Unlock()
+		}
+	}()
+
+	prev, err := loadOptions()
+	if err != nil {
+		log.Errorf("failed to load previous netbird options: %s", err)
+		rsp.ErrRsp(c, -1, "failed to load netbird options")
+		return
+	}
+
+	principal, ok := middleware.CurrentPrincipal(c)
+	if sshOptionsChanged(prev, req) && (!ok || !principal.Has(authn.PermDevice)) {
+		c.AbortWithStatusJSON(http.StatusForbidden, "forbidden")
+		return
+	}
+	if privilegedOptionsChanged(prev, req) && (!ok || !principal.Has(authn.PermTerminal)) {
+		c.AbortWithStatusJSON(http.StatusForbidden, "forbidden")
+		return
+	}
+
+	if _, err := validateOptions(&req, supportedUpFlags()); err != nil {
+		rsp.ErrRsp(c, -1, err.Error())
+		return
+	}
+
+	if err := saveOptions(req); err != nil {
+		log.Errorf("failed to save netbird options: %s", err)
+		rsp.ErrRsp(c, -1, "failed to save netbird options")
+		return
+	}
+	setLastApplyError("")
+
+	applying := false
+	if isInstalled() {
+		if status, err := NewCli().Status(); err == nil &&
+			(status.DaemonStatus == "Connected" || status.DaemonStatus == "Connecting") {
+			applying = true
+		}
+	}
+
+	rsp.OkRspWithData(c, &proto.SetNetbirdOptionsRsp{
+		Options:  req,
+		Applying: applying,
+	})
+
+	if !applying {
+		return
+	}
+
+	asyncApply = true
+	go func() {
+		defer applyMu.Unlock()
+		// Let the HTTP response reach the client before bouncing the NetBird tunnel.
+		time.Sleep(1 * time.Second)
+
+		cli := NewCli()
+		_ = cli.Down()
+		if err := cli.UpWithOptions(req); err != nil {
+			log.Errorf("failed to apply netbird options: %s; rolling back", err)
+			setLastApplyError(err.Error())
+			if saveErr := saveOptions(prev); saveErr != nil {
+				log.Errorf("failed to restore previous netbird options: %s", saveErr)
+			}
+			if rbErr := cli.UpWithOptions(prev); rbErr != nil {
+				log.Errorf("failed to reconnect netbird after rollback: %s", rbErr)
+			}
+			return
+		}
+		setLastApplyError("")
+	}()
 }
 
 // stripPrefixLen turns "100.92.1.2/16" into "100.92.1.2".
