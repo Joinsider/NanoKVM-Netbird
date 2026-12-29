@@ -41,3 +41,4 @@ kvmapp/version
 
 # scripts/build-netbird.sh output
 /dist/netbird
+tools/nanokvm_update_edid/build/**
