@@ -11,6 +11,7 @@ import {
   PaletteIcon,
   SettingsIcon,
   SmartphoneIcon,
+  SquareTerminalIcon,
   UserRoundIcon,
   WaypointsIcon
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import { MCP } from './mcp';
 import { Netbird } from './netbird';
 import { Network } from './network';
 import { Tailscale } from './tailscale';
+import { TerminalSessions } from './terminal';
 import { Update } from './update';
 
 export const Settings = () => {
@@ -42,6 +44,7 @@ export const Settings = () => {
   const canMcp = hasPermission('mcp');
   const canTailscale = hasPermission('tailscale');
   const canNetbird = hasPermission('netbird');
+  const canTerminal = hasPermission('terminal');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
@@ -62,6 +65,9 @@ export const Settings = () => {
       ? [{ id: 'network', icon: <NetworkIcon size={16} />, component: <Network /> }]
       : []),
     ...(canMcp ? [{ id: 'mcp', icon: <BotIcon size={16} />, component: <MCP /> }] : []),
+    ...(canTerminal
+      ? [{ id: 'terminal', icon: <SquareTerminalIcon size={16} />, component: <TerminalSessions /> }]
+      : []),
     ...(canTailscale
       ? [
           {

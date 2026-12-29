@@ -12,8 +12,13 @@ type Config struct {
 	Turn           Turn     `yaml:"turn"`
 	Security       Security `yaml:"security"`
 	NetBird        NetBird  `yaml:"netbird,omitempty"`
+	Terminal       Terminal `yaml:"terminal"`
 
 	Hardware Hardware `yaml:"-"`
+}
+
+type Terminal struct {
+	MaxSessions int `yaml:"maxSessions"`
 }
 
 type Logger struct {
